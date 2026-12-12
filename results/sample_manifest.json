@@ -1,0 +1,12 @@
+{
+  "rows": 100000,
+  "source_columns": 19,
+  "seed": 42,
+  "threads": 1,
+  "method": "reservoir sampling of the full source; retained original Parquet row numbers",
+  "source_sha256": "3073ca54a38f30f56f4f9cf0e5aed1831d7e715fdcae8d7f82519b4ba621f6d5",
+  "sample_sha256": "ef2d21aa4823d789d821897a58aca61a4c8f2ae76532403dc722e50c7d5cd798",
+  "sample_bytes": 2795242,
+  "raw_json_sha256": "ee94486e3df5a89803fc756666065c81b0c17ab61ddc4e70d34140ff1df65b6d",
+  "prepare_seconds": 0.954
+}

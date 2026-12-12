@@ -1,0 +1,15 @@
+{
+  "documents": 100000,
+  "source_columns": 19,
+  "inserted_this_run": 0,
+  "matched_this_run": 100000,
+  "load_seconds": 3.786,
+  "documents_per_second": 26416.2,
+  "logical_data_bytes": 54697017,
+  "storage_bytes": 9584640,
+  "index_bytes": 1449984,
+  "average_document_bytes": 546,
+  "version": "8.0.34",
+  "database": "thinh_taxi_final_2025_01_pilot",
+  "collection": "bronze_trips"
+}
