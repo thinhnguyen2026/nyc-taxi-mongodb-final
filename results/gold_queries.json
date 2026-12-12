@@ -1,0 +1,20 @@
+{
+  "hourly": {
+    "groups": 24,
+    "represented_trips": 93541,
+    "seconds": 0.343,
+    "collection": "gold_hourly_positive_fare_v2"
+  },
+  "distance": {
+    "groups": 5,
+    "represented_trips": 93541,
+    "seconds": 0.123,
+    "collection": "gold_distance_positive_fare_v2"
+  },
+  "hour_distance": {
+    "groups": 120,
+    "represented_trips": 93541,
+    "seconds": 0.216,
+    "collection": "gold_hour_distance_positive_fare_v2"
+  }
+}

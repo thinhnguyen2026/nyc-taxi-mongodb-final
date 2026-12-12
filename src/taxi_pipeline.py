@@ -231,3 +231,79 @@ def load_silver(config, database, frame):
     save_json(config.root/'results/silver_load.json',result)
     return result
 
+HOUR = {'$hour':{'date':'$pickup_at','timezone':'America/New_York'}}
+HOURLY_PIPELINE = [
+    {'$group':{'_id':HOUR,'trips':{'$sum':1},'average_fare':{'$avg':'$fare_amount'},'average_distance_miles':{'$avg':'$trip_distance'},'average_duration_minutes':{'$avg':'$duration_minutes'}}},
+    {'$sort':{'_id':1}},
+]
+DISTANCE_ORDER = {'$switch':{'branches':[{'case':{'$lt':['$trip_distance',limit]},'then':index} for index,limit in enumerate([1,3,5,10])],'default':4}}
+DISTANCE_PIPELINE = [
+    {'$group':{'_id':DISTANCE_ORDER,'trips':{'$sum':1},'average_fare':{'$avg':'$fare_amount'},'minimum_fare':{'$min':'$fare_amount'},'maximum_fare':{'$max':'$fare_amount'}}},
+    {'$sort':{'_id':1}},
+]
+HOUR_DISTANCE_PIPELINE = [
+    {'$group':{'_id':{'hour':HOUR,'distance_band':DISTANCE_ORDER},'trips':{'$sum':1},'average_fare':{'$avg':'$fare_amount'}}},
+    {'$sort':{'_id.distance_band':1,'_id.hour':1}},
+]
+
+def run_gold(config, database):
+    collection = database['silver_trips_'+COHORT]
+    outputs, metrics = {}, {}
+    for name,pipeline in [('hourly',HOURLY_PIPELINE),('distance',DISTANCE_PIPELINE),('hour_distance',HOUR_DISTANCE_PIPELINE)]:
+        start = time.perf_counter()
+        rows = list(collection.aggregate(pipeline,allowDiskUse=True))
+        outputs[name] = rows
+        save_json(config.root/f'data/gold/{name}.json',rows)
+        pd.json_normalize(rows).to_csv(config.root/f'data/gold/{name}.csv',index=False)
+        gold = database['gold_'+name+'_'+COHORT]
+        if rows:
+            gold.bulk_write([UpdateOne({'_id':row['_id']},{'$set':{key:value for key,value in row.items() if key!='_id'}},upsert=True) for row in rows],ordered=False)
+        metrics[name] = {'groups':len(rows),'represented_trips':sum(row['trips'] for row in rows),'seconds':round(time.perf_counter()-start,3),'collection':gold.name}
+    save_json(config.root/'results/gold_queries.json',metrics)
+    return outputs,metrics
+
+def make_figures(config, outputs):
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    figure_paths = []
+    hourly = pd.DataFrame(outputs['hourly'])
+    fig,ax = plt.subplots(figsize=(8,4))
+    ax.bar(hourly['_id'],hourly['trips'],color='#426b93')
+    ax.set(xlabel='Pickup hour (New York local time)',ylabel='Trips in the cleaned pilot',title='Taxi pickups by hour - January 2025 pilot')
+    ax.set_xticks(range(0,24,2))
+    fig.tight_layout()
+    path = config.root/'figures/pickups_by_hour.png'
+    fig.savefig(path,dpi=160);plt.close(fig);figure_paths.append(str(path))
+    distance = pd.DataFrame(outputs['distance'])
+    labels = ['0 to <1','1 to <3','3 to <5','5 to <10','10 or more']
+    fig,ax = plt.subplots(figsize=(8,4))
+    ax.bar([labels[int(value)] for value in distance['_id']],distance['average_fare'],color='#427d64')
+    ax.set(xlabel='Recorded trip distance (miles)',ylabel='Mean metered fare (USD)',title='Mean fare by distance band - cleaned pilot')
+    fig.text(.5,.015,'Means include retained high-value records; flags need review before final interpretation.',ha='center',fontsize=8)
+    fig.tight_layout(rect=(0,.04,1,1))
+    path = config.root/'figures/fare_by_distance.png'
+    fig.savefig(path,dpi=160);plt.close(fig);figure_paths.append(str(path))
+    save_json(config.root/'results/figures.json',[Path(path).name for path in figure_paths])
+    return figure_paths
+
+def validate_pilot(config, database, manifest, sample, cleaning, gold):
+    bronze = database.bronze_trips
+    before = bronze.count_documents({})
+    first = bronze.find_one({})
+    repeat = bronze.update_one({'_id':first['_id']},{'$setOnInsert':first},upsert=True)
+    after = bronze.count_documents({})
+    checks = {
+        'source_sha256_unchanged':sha256(config.source)==manifest['sha256'],
+        'raw_database_count_matches_pilot':before==sample['rows']==config.sample_size,
+        'original_source_columns_at_least_10':manifest['columns']>=10,
+        'raw_pilot_at_least_50000_rows':before>=50000,
+        'cleaned_pilot_at_least_50000_rows':cleaning['retained_rows']>=50000,
+        'cleaning_rows_reconcile':cleaning['retained_rows']+cleaning['excluded_rows']==sample['rows'],
+        'silver_database_count_matches':database['silver_trips_'+COHORT].count_documents({})==cleaning['retained_rows'],
+        'gold_counts_reconcile':all(value['represented_trips']==cleaning['retained_rows'] for value in gold.values()),
+        'repeat_upsert_does_not_duplicate':repeat.upserted_id is None and before==after,
+    }
+    assert all(checks.values()),checks
+    save_json(config.root/'results/validation.json',checks)
+    return checks
