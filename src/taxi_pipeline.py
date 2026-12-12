@@ -155,3 +155,79 @@ def load_bronze(config, database, manifest):
     save_json(config.root/'results/bronze_load.json',result)
     return result
 
+def clean_sample(config, manifest):
+    """Make an explicit analysis cohort; leave every original Bronze row intact."""
+    documents = [json.loads(line) for line in config.raw_json.open(encoding='utf8')]
+    seen = set()
+    clean, excluded = [], []
+    reasons_count = Counter()
+    for original in documents:
+        doc = dict(original)
+        doc['_id'] = manifest['sha256'][:16]+':'+str(doc['_source_row'])
+        reasons, flags = [], []
+        identity = json.dumps({name:doc.get(name) for name in manifest['fields']},sort_keys=True,allow_nan=False)
+        if identity in seen:
+            reasons.append('exact_duplicate_beyond_first')
+        seen.add(identity)
+        pickup = datetime.fromisoformat(doc['tpep_pickup_datetime']).replace(tzinfo=NYC)
+        dropoff = datetime.fromisoformat(doc['tpep_dropoff_datetime']).replace(tzinfo=NYC)
+        duration = (dropoff-pickup).total_seconds()/60
+        if not (pickup.year == 2025 and pickup.month == 1): reasons.append('pickup_outside_january_2025')
+        if duration <= 0: reasons.append('nonpositive_duration')
+        # Conservative taxi plausibility screen, not a calibrated speed estimate.
+        # It catches 62,964.56 recorded miles in 24 minutes (157,411.4 mph).
+        if duration > 0 and doc.get('trip_distance') is not None and doc['trip_distance']/duration*60 > 1000:
+            reasons.append('implausible_average_speed_above_1000_mph')
+        for field in ['trip_distance','fare_amount','total_amount']:
+            value = doc.get(field)
+            if value is None or not math.isfinite(value): reasons.append('nonfinite_or_missing_'+field)
+            elif value <= 0: reasons.append('outside_positive_'+field+'_cohort')
+        if doc.get('passenger_count') is None: flags.append('passenger_count_missing_retained')
+        elif doc['passenger_count'] == 0: flags.append('passenger_count_zero_retained')
+        if doc.get('RatecodeID') in [None,99]: flags.append('rate_code_unknown_retained')
+        if doc.get('payment_type') == 5: flags.append('payment_type_unknown_retained')
+        # Payment code 0 is Flex Fare in the TLC dictionary, not a missing value.
+        if reasons:
+            reasons_count.update(reasons)
+            excluded.append({'_id':doc['_id'],'_source_row':doc['_source_row'],'reasons':reasons})
+            continue
+        doc['pickup_at'] = pickup.astimezone(timezone.utc)
+        doc['dropoff_at'] = dropoff.astimezone(timezone.utc)
+        doc['duration_minutes'] = duration
+        doc['quality_flags'] = flags
+        doc['cohort_version'] = COHORT
+        clean.append(doc)
+    assert len(clean) >= 50000, 'The cleaned pilot is below the assignment minimum; revise the pilot size.'
+    frame = pd.DataFrame(clean)
+    review_thresholds = {field:float(frame[field].quantile(.99)) for field in ['trip_distance','fare_amount','duration_minutes']}
+    # These are review flags, not an instruction to delete the most expensive trips.
+    for doc in clean:
+        for field,limit in review_thresholds.items():
+            if doc[field] > limit: doc['quality_flags'].append(field+'_above_sample_p99_review')
+    frame = pd.DataFrame(clean)
+    with (config.root/'data/silver/positive_fare_pilot.ndjson').open('w',encoding='utf8') as file:
+        for doc in clean: file.write(json.dumps(doc,default=lambda value:value.isoformat(),allow_nan=False)+'\n')
+    save_json(config.root/'data/silver/excluded_rows.json',excluded)
+    summary = {'cohort':COHORT,'input_rows':len(documents),'retained_rows':len(clean),'excluded_rows':len(excluded),'exclusion_reasons_may_overlap':dict(reasons_count),'retained_optional_field_flags':dict(Counter(flag for doc in clean for flag in doc['quality_flags'])),'review_p99_thresholds':review_thresholds,'source_columns_preserved':manifest['columns'],'missing_optional_values':'Retained as missing; no invented passenger counts.','negative_amounts':'Kept in Bronze; excluded from this positive-fare analysis scope, not declared corrupt.','timestamps':'Source wall-clock strings preserved; derived UTC datetimes created from America/New_York for MongoDB.'}
+    summary['exact_duplicate_rows_beyond_first'] = reasons_count.get('exact_duplicate_beyond_first',0)
+    summary['input_missing_or_empty_per_field'] = {name:sum(doc.get(name) is None or doc.get(name)=='' for doc in documents) for name in manifest['fields']}
+    summary['plausibility_screen_mph'] = 1000
+    save_json(config.root/'results/cleaning_summary.json',summary)
+    return frame, summary
+
+def load_silver(config, database, frame):
+    start = time.perf_counter()
+    collection = database['silver_trips_'+COHORT]
+    # pandas may represent nullable source integers as NaN; use the saved JSON instead.
+    records = [json.loads(line) for line in (config.root/'data/silver/positive_fare_pilot.ndjson').open(encoding='utf8')]
+    for doc in records:
+        doc['pickup_at'] = datetime.fromisoformat(doc['pickup_at'])
+        doc['dropoff_at'] = datetime.fromisoformat(doc['dropoff_at'])
+    for offset in range(0,len(records),1000):
+        collection.bulk_write([UpdateOne({'_id':doc['_id']},{'$set':{key:value for key,value in doc.items() if key!='_id'}},upsert=True) for doc in records[offset:offset+1000]],ordered=False)
+    assert collection.count_documents({}) == len(records)
+    stats = database.command('collStats',collection.name)
+    result = {'documents':len(records),'load_seconds':round(time.perf_counter()-start,3),'logical_data_bytes':stats['size'],'storage_bytes':stats['storageSize'],'index_bytes':stats['totalIndexSize'],'collection':collection.name}
+    save_json(config.root/'results/silver_load.json',result)
+    return result
+
