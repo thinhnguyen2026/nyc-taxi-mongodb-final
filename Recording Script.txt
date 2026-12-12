@@ -1,0 +1,29 @@
+RECORDING SCRIPT — Thinh Nguyen, CS02516
+Target: 5-6 minutes including scrolling and brief pauses. These timings are a plan; check the actual recording length before submission.
+Use a screen recorder, not a phone. Show the notebook text at a readable zoom. Read the spoken paragraphs; bracketed directions are for the screen only.
+
+0:00-0:45 — Introduction and database choice
+[Show the notebook title and dataset-count output.]
+Hello, my name is Thinh Nguyen. My project studies New York yellow taxi trips from January 2025. I want to see how recorded trip distance and pickup time relate to fares. I chose MongoDB because I can store each trip as a document and use aggregation pipelines to summarize the trips. MongoDB supports distributed storage, although this project demonstration uses one local server. I do not claim that I deployed a distributed cluster.
+
+0:45-1:30 — Dataset and Bronze
+[Show the 19 fields, then the raw loading cell and MongoDB document count. Run the loading cell if demonstrating live; existing rows are matched safely.]
+The full local Parquet file has 3,475,226 rows and 19 original columns. It meets the minimum of 50,000 rows and 10 columns. I use a repeatable sample of 100,000 rows for this analysis. The sampling seed is 42. My results refer to this sample, not every taxi trip in the city. Bronze preserves the original data. I also load the raw sample into MongoDB. Each record has an ID linked to its source row, so running the import again does not add duplicate copies.
+
+1:30-2:40 — Silver and cleaning
+[Show the cleaning-summary output and results/quality_review.json.]
+My process follows ELT. I load the raw records first, then transform them into Silver. I checked all original fields for missing values and checked exact duplicate rows. There were no exact duplicates in the sample. Five optional fields each had 15,695 missing values. I keep missing optional values as missing, rather than guessing passenger counts or fees.
+For the fare analysis, I keep trips with positive distance, positive fare and total charge, pickup in January, and drop-off after pickup. Negative charges remain in Bronze; I do not assume every negative charge is an error. I also reviewed unusual distances. One record showed over 62,000 miles in 24 minutes, which is physically implausible for a taxi. The revised cleaning uses a conservative speed check above 1,000 miles per hour. Nine raw records trigger this check, and reasons can overlap. Other high values are flagged for review. After cleaning, Silver contains 93,541 trips, and 6,459 rows are excluded with reasons.
+
+2:40-3:35 — Gold and native database queries
+[Show the MongoDB grouping pipelines and result tables.]
+Gold contains summaries calculated by MongoDB. I group the cleaned trips by pickup hour and calculate trip counts and average fare. I use New York local time for the hour. Another pipeline groups trips into five distance bands. It returns the count and average, minimum, and maximum fare in each band. I also group by both distance band and hour. These are actual MongoDB aggregation queries. Python uses their returned results to draw the charts.
+
+3:35-4:45 — Charts and findings
+[Show each chart and its labels.]
+The first chart shows pickups by hour across the month. The busiest hour in this cleaned sample is 18:00, with 6,646 trips. The quietest is 04:00, with 532 trips. These counts combine the same hour across the month; they are not daily counts.
+The second chart shows average metered fare by distance. Trips below one mile average about 7.89 dollars. Trips of ten miles or more average about 63.83 dollars. Average fare increases across the distance bands in this sample. This is a descriptive result, not an exact price prediction. Pickup hours can contain different kinds of trips, so I cannot say that time alone causes a higher fare.
+
+4:45-5:35 — Validation and close
+[Show the validation output, project files, and public GitHub page once published.]
+I checked that the cleaned and excluded counts add up to 100,000. The MongoDB Silver count matches the cleaned data, and every Gold grouping represents the same cleaned trips. I also checked that repeating an insertion does not change the raw count. All nine checks passed. The original file hash remains unchanged. The project has Bronze raw data, Silver cleaned trips, and Gold summaries and charts. Its limits are the sample, the chosen positive-fare population, and sensitivity to remaining unusual values. The repository contains the notebook and the scripts used for the project. Thank you.
