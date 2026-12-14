@@ -1,15 +1,15 @@
 {
   "documents": 100000,
   "source_columns": 19,
-  "inserted_this_run": 0,
-  "matched_this_run": 100000,
-  "load_seconds": 3.786,
-  "documents_per_second": 26416.2,
+  "inserted_this_run": 100000,
+  "matched_this_run": 0,
+  "load_seconds": 22.872,
+  "documents_per_second": 4372.2,
   "logical_data_bytes": 54697017,
-  "storage_bytes": 9584640,
-  "index_bytes": 1449984,
+  "storage_bytes": 8617984,
+  "index_bytes": 1331200,
   "average_document_bytes": 546,
   "version": "8.0.34",
-  "database": "thinh_taxi_final_2025_01_pilot",
+  "database": "thinh_taxi_final_2025_01",
   "collection": "bronze_trips"
 }

@@ -1,9 +1,9 @@
 {
   "source_sha256_unchanged": true,
-  "raw_database_count_matches_pilot": true,
+  "raw_database_count_matches_sample": true,
   "original_source_columns_at_least_10": true,
-  "raw_pilot_at_least_50000_rows": true,
-  "cleaned_pilot_at_least_50000_rows": true,
+  "raw_sample_at_least_50000_rows": true,
+  "cleaned_sample_at_least_50000_rows": true,
   "cleaning_rows_reconcile": true,
   "silver_database_count_matches": true,
   "gold_counts_reconcile": true,

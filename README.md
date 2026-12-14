@@ -1,78 +1,94 @@
-# NYC Taxi Fare Patterns: Distance and Pickup Time
+# NYC Taxi Trips: Pickup Hours and Fares
 
-Thinh Nguyen | CS02516 | Option 1 final project
+Thinh Nguyen | CS02516 | Final Project
 
-This project uses MongoDB, Python, and Matplotlib to study taxi pickup times and fares. The full source file is preserved locally; the analysis uses a repeatable 100,000-row sample.
+I use January 2025 yellow taxi records to answer two questions:
 
-## Assignment fit
+1. Which pickup hours have the most trips?
+2. How does average metered fare change with trip distance?
 
-The supplied `FinalFall26.pdf` permits Parquet and suggests NYC yellow taxi data for MongoDB. The checked local file contains **3,475,226 rows and 19 original columns**, above the minimum of 50,000 rows and 10 columns. Taxi data is a suggested source; the assignment does not require a unique dataset.
+Open [the executed notebook](notebooks/Taxi_Final_Project.ipynb) for the code, outputs, and explanations.
 
-MongoDB is the project's primary NoSQL database. Python prepares and cleans the data; MongoDB aggregation pipelines produce the analysis; Matplotlib draws the charts. DuckDB only reads and samples the Parquet file locally.
+## Why MongoDB?
 
-## Completed pilot
+Each taxi trip fits in one document. MongoDB lets me keep the original fields, add cleaned timestamps and quality flags, and use aggregation pipelines to group trips and calculate fare summaries. I chose taxi data because its distance, time, and fare fields give me useful comparisons to explain with charts.
 
-Open `notebooks/Taxi_Final_Project_Pilot.ipynb` to see the executed cells, actual outputs, and charts.
+MongoDB supports distributed deployments. This demonstration uses one local server; it does not deploy a multi-node cluster.
 
-| Layer | Actual completed work |
-| --- | --- |
-| Bronze | Preserved the full original file; loaded a reproducible 100,000-row sample with all 19 source fields into MongoDB. |
-| Silver | Checked exact duplicates, missing fields, dates, duration, distance, and charges; retained 93,541 trips in the version 2 positive-fare analysis cohort. |
-| Gold | Ran MongoDB aggregations by pickup hour, distance band, and hour plus distance; saved results and two charts. |
+## Data and workflow
 
-The revised cohort excludes 6,459 sample rows. Reasons can overlap. Excluded records remain in Bronze. Missing optional passenger counts are retained as missing; negative charges are excluded from this analysis scope, without claiming they are necessarily corrupt. High values are flagged for review rather than automatically deleted. A reviewed trip reports 62,964.56 miles in 24 minutes. A conservative average-speed screen above 1,000 mph flags nine raw records, excluding eight additional rows beyond the earlier rules. Version 1 collections remain preserved; the notebook uses version 2.
+The full local file has **3,475,226 rows and 19 original columns**. I use a repeatable **100,000-row sample**, selected with reservoir sampling, seed 42, and one thread. Both the sample and its 93,541 cleaned rows exceed the assignment minimum of 50,000 rows and 10 columns. Added IDs and derived fields are not included in the original column count.
 
-The first Bronze load inserted 100,000 documents in 8.549 seconds. The revised version 2 Silver load took 8.947 seconds. These are measurements from these local runs, not predictions for a larger run. All nine checks in `results/validation.json` passed, including matching MongoDB counts, aggregation totals, unchanged source hash, and safe repeat insertion. Later Bronze reruns match existing documents, so their timings are not new-insertion benchmarks.
+| Layer | What I did | Output |
+| --- | --- | --- |
+| Bronze | Preserved the full raw file and loaded the raw sample into MongoDB. | 100,000 raw documents with all 19 source fields. |
+| Silver | Checked duplicates, missing values, dates, duration, distance, charges, and implausible recorded speeds. | 93,541 cleaned trips; 6,459 excluded rows with saved reasons. |
+| Gold | Used MongoDB aggregation to summarize trips by hour, distance band, and both together. | Summary collections, result tables, and two Matplotlib charts. |
 
-## Run locally
+I load raw records before transforming the saved sample in Python and loading Silver. This is an ELT-style, load-first order, with the Silver transformation performed outside MongoDB. Gold aggregation runs inside MongoDB.
 
-1. Install Python and MongoDB Community. Install the packages in `requirements.txt` in your Python environment.
-2. Put the source file at `../yellow_tripdata_2025-01.parquet` relative to this project folder. The local copy's SHA-256 is `3073ca54a38f30f56f4f9cf0e5aed1831d7e715fdcae8d7f82519b4ba621f6d5`.
-3. Start MongoDB bound to `127.0.0.1` on port `27029`, using this project's `tmp/mongodb` data directory. From the project folder:
+## Cleaning decisions
 
-```powershell
-New-Item -ItemType Directory -Force -Path ./tmp/mongodb | Out-Null
-mongod --dbpath ./tmp/mongodb --bind_ip 127.0.0.1 --port 27029 --wiredTigerCacheSizeGB 0.25
-```
+- The raw sample has no exact duplicate rows across the original 19 fields.
+- Five optional fields each have 15,695 missing values. I keep those values missing rather than inventing passenger counts or fees. The fields needed for the two charts were checked separately.
+- I keep trips with pickup in January 2025, drop-off after pickup, and positive finite distance, fare, and total charge. Negative charges remain in Bronze but are outside this positive-fare analysis.
+- A reviewed record reports 62,964.56 miles in 24 minutes. A conservative speed check above 1,000 mph flags nine raw records. This is my plausibility rule, not a professor-specified or optimized threshold.
+- Other high values are flagged and retained. Exclusion reasons may overlap; their individual counts should not be added as if they were separate rows.
 
-4. In a second terminal, install the Python packages with `python -m pip install -r requirements.txt`. Open the notebook in a Python notebook environment and run its cells in order, or run `python src/build_and_run_notebook.py` from the project folder. Use a kernel with the listed dependencies installed. The notebook includes a fallback for the existing course PyMongo tools on this computer. Generated data folders are created automatically.
+## Findings
 
-The project database is `thinh_taxi_final_2025_01_pilot`. Its files are separate from the earlier MongoDB homework. No credentials are needed for this loopback-only temporary server. Do not expose it to the network.
+The busiest pickup hour in the cleaned sample is **18:00**, with **6,646 trips** across January. The quietest is **04:00**, with **532 trips**. These are monthly counts by pickup hour, not counts for one day.
 
-## Remaining before submission
-
-- Read the notebook's findings and `Recording Script.txt`, and explain them in your own words.
-- The current scope uses 100,000 sampled rows and 93,541 cleaned rows. Both exceed the numeric minimum; loading all 3.48 million rows is not an explicit requirement. State clearly whenever results refer to the sample.
-- Explain why MongoDB suits this application and how it supports distributed storage. This pilot uses one local server; it does **not** demonstrate a multi-node deployment.
-- Publish all project scripts and the notebook in a public GitHub repository. Data, logs, and local database files are excluded by `.gitignore`.
-- Make a readable **5–6 minute screen recording** showing ingestion, counts, cleaning, aggregation, charts, and the database/application choice. Upload it to **YouTube as Unlisted**, or arrange the permitted 15-minute Webex presentation.
-- Submit the GitHub and Unlisted YouTube links as a text entry in Canvas, identifying your submission method.
-
-The analysis and recording script are prepared. The video and Canvas submission remain to be completed.
-
-## Results
-
-The busiest pickup hour in the cleaned sample is 18:00, with 6,646 trips across the month. Average metered fare increases across the distance bands. These results describe this sample and analysis population; they are not individual fare predictions.
+Average metered fare increases across the five distance bands: **$7.89, $12.90, $21.76, $33.14, and $63.83**. These are group averages, not predictions for individual trips. The findings describe the sample and selected positive-fare population. Missing optional information and retained high values limit the analysis.
 
 ![Taxi pickups by hour](figures/pickups_by_hour.png)
 
 ![Average fare by distance band](figures/fare_by_distance.png)
 
-The executed notebook includes the query outputs, cleaning decisions, and limitations. Machine-readable counts and checks are in `results/`.
+All nine validation checks pass. The source hash is unchanged, MongoDB counts match the saved data, cleaned plus excluded rows equal 100,000, and Gold totals agree with Silver. Repeating an existing raw upsert does not add a duplicate document. Loading output separates newly inserted records from matches on a rerun.
 
-## Project files
+## Run the project
 
-- `src/taxi_pipeline.py`: dataset checks, Bronze loading, Silver cleaning, and MongoDB Gold queries.
-- `src/build_and_run_notebook.py`: builds and executes the notebook.
-- `src/quality_review.py`: checks missing values, duplicates, and large recorded distances.
-- `src/presentation_materials.py`: writes the findings and recording script from saved results.
-- `notebooks/Taxi_Final_Project_Pilot.ipynb`: executed analysis.
-- `Recording Script.txt`: planned walkthrough.
+1. Install Python, MongoDB Community, and the packages in `requirements.txt`:
 
-## Sources and local copy
+   ```powershell
+   python -m pip install -r requirements.txt
+   ```
 
-- Assignment: `../FinalFall26.pdf`.
-- Data source: https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page
-- Field definitions: https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_yellow.pdf
+2. Place `yellow_tripdata_2025-01.parquet` in the parent folder of this project. The exact file used for the saved results has SHA-256 `3073ca54a38f30f56f4f9cf0e5aed1831d7e715fdcae8d7f82519b4ba621f6d5`. Its schema and hash are recorded in `results/source_manifest.json`. A current download may differ from this existing local file. The source check deliberately stops if the saved source hash does not match.
 
-The existing local 19-column course copy was verified by hash and schema. It is not claimed to be byte-identical to the currently downloadable TLC release, which may have additional fields.
+3. Start the local MongoDB server in one terminal:
+
+   ```powershell
+   New-Item -ItemType Directory -Force -Path ./tmp/mongodb | Out-Null
+   mongod --dbpath ./tmp/mongodb --bind_ip 127.0.0.1 --port 27029 --wiredTigerCacheSizeGB 0.25
+   ```
+
+4. Select a Python notebook kernel with the required packages and run `notebooks/Taxi_Final_Project.ipynb` in order. To rebuild and execute the notebook from a terminal instead:
+
+   ```powershell
+   python src/build_and_run_notebook.py
+   ```
+
+The database is `thinh_taxi_final_2025_01`. It is separate from the earlier development database. Data, database files, and logs remain local and are excluded from Git. The script creates its data folders and rebuilds the sample if the generated files are missing. Reproducing a sample across different DuckDB versions may require the recorded environment; saved hashes identify the sample actually used.
+
+## Files
+
+- `src/taxi_pipeline.py`: source checks, loading, cleaning, aggregation, charts, and validation.
+- `src/notebook_content.py`: notebook cells and explanations.
+- `src/build_and_run_notebook.py`: creates and executes the notebook.
+- `src/quality_review.py`: missing-value, duplicate, and large-distance review.
+- `src/presentation_materials.py`: fills in findings and writes the recording script from actual results.
+- `results/`: saved counts, hashes, and validation evidence.
+- `Recording Script.txt`: planned 5-6 minute walkthrough.
+
+## Submission
+
+The public repository contains the code and executed analysis. The remaining delivery steps are to record the walkthrough, upload it to YouTube as **Unlisted**, and submit the video and repository links in Canvas. The assignment also permits a 15-minute Webex presentation instead of a recording.
+
+## Sources
+
+- Course assignment: `FinalFall26.pdf`, pages 1-2; Lecture 13, Medallion in Final Project.
+- [NYC TLC trip-record data](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page)
+- [Yellow taxi data dictionary](https://www.nyc.gov/assets/tlc/downloads/pdf/data_dictionary_trip_records_yellow.pdf)
+- [DuckDB sampling](https://duckdb.org/docs/stable/sql/samples)

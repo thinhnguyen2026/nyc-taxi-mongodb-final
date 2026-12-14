@@ -1,4 +1,4 @@
-"""Small, reproducible MongoDB pilot for the Option 1 final project."""
+"""Load, clean, and summarize the taxi sample for the final project."""
 from __future__ import annotations
 
 from collections import Counter
@@ -26,7 +26,7 @@ class Config:
     source: Path
     sample_size: int = 100000
     seed: int = 42
-    database: str = 'thinh_taxi_final_2025_01_pilot'
+    database: str = 'thinh_taxi_final_2025_01'
     mongo_uri: str | None = field(default=None, repr=False)
 
     def __post_init__(self):
@@ -58,6 +58,8 @@ def sql(config, statement, expect_rows=True):
     (config.root/'tmp/duckdb').mkdir(parents=True, exist_ok=True)
     try:
         import duckdb
+        if not hasattr(duckdb, 'connect'):
+            raise ImportError('A local folder named duckdb is not the DuckDB package.')
     except ImportError:
         binary = shutil.which('duckdb')
         if binary is None:
@@ -89,7 +91,7 @@ def inspect_source(config):
     return manifest
 
 def prepare_bronze(config, manifest):
-    """Keep the full raw file and a fixed-seed, single-threaded pilot."""
+    """Keep the full raw file and a repeatable 100,000-row sample."""
     start = time.perf_counter()
     bronze = config.root/'data/bronze'
     bronze.mkdir(parents=True, exist_ok=True)
@@ -102,9 +104,12 @@ def prepare_bronze(config, manifest):
     if sample_manifest.exists():
         previous = json.loads(sample_manifest.read_text())
         assert previous['source_sha256'] == manifest['sha256'] and previous['rows'] == config.sample_size and previous['seed'] == config.seed
-        assert parquet.exists() and config.raw_json.exists(), 'Pilot output is missing.'
-        assert sha256(parquet) == previous['sample_sha256'], 'Pilot file changed.'
-        return previous
+        if parquet.exists() and config.raw_json.exists():
+            assert sha256(parquet) == previous['sample_sha256'], 'Sample Parquet file changed.'
+            assert sha256(config.raw_json) == previous['raw_json_sha256'], 'Sample JSON file changed.'
+            return previous
+        # Generated data is ignored by Git, so a fresh checkout must rebuild it.
+        print('Rebuilding the saved sample because local data files are missing.', flush=True)
     statement = f"""
     CREATE TEMP TABLE sampled AS
     SELECT * EXCLUDE (file_row_number), file_row_number AS _source_row
@@ -124,7 +129,7 @@ def prepare_bronze(config, manifest):
 
 def connect_mongodb(config):
     # Credentials, if used in a future deployment, are read from the environment.
-    client = MongoClient(config.mongo_uri or os.environ.get('MONGODB_URI','mongodb://127.0.0.1:27029'), serverSelectionTimeoutMS=3000, appname='ThinhTaxiFinalPilot')
+    client = MongoClient(config.mongo_uri or os.environ.get('MONGODB_URI','mongodb://127.0.0.1:27029'), serverSelectionTimeoutMS=3000, appname='ThinhTaxiFinal')
     client.admin.command('ping')
     return client, client[config.database]
 
@@ -148,7 +153,7 @@ def load_bronze(config, database, manifest):
         inserted += result.upserted_count
         matched += result.matched_count
     count = collection.count_documents({})
-    assert count == config.sample_size, 'Unexpected pilot count; inspect the dedicated collection.'
+    assert count == config.sample_size, 'Unexpected sample count; inspect the project collection.'
     stats = database.command('collStats','bronze_trips')
     elapsed = time.perf_counter()-start
     result = {'documents':count,'source_columns':manifest['columns'],'inserted_this_run':inserted,'matched_this_run':matched,'load_seconds':round(elapsed,3),'documents_per_second':round(config.sample_size/elapsed,1),'logical_data_bytes':stats['size'],'storage_bytes':stats['storageSize'],'index_bytes':stats['totalIndexSize'],'average_document_bytes':stats.get('avgObjSize'),'version':database.client.server_info()['version'],'database':config.database,'collection':'bronze_trips'}
@@ -197,7 +202,7 @@ def clean_sample(config, manifest):
         doc['quality_flags'] = flags
         doc['cohort_version'] = COHORT
         clean.append(doc)
-    assert len(clean) >= 50000, 'The cleaned pilot is below the assignment minimum; revise the pilot size.'
+    assert len(clean) >= 50000, 'The cleaned sample is below the assignment minimum.'
     frame = pd.DataFrame(clean)
     review_thresholds = {field:float(frame[field].quantile(.99)) for field in ['trip_distance','fare_amount','duration_minutes']}
     # These are review flags, not an instruction to delete the most expensive trips.
@@ -270,7 +275,7 @@ def make_figures(config, outputs):
     hourly = pd.DataFrame(outputs['hourly'])
     fig,ax = plt.subplots(figsize=(8,4))
     ax.bar(hourly['_id'],hourly['trips'],color='#426b93')
-    ax.set(xlabel='Pickup hour (New York local time)',ylabel='Trips in the cleaned pilot',title='Taxi pickups by hour - January 2025 pilot')
+    ax.set(xlabel='Pickup hour (New York local time)',ylabel='Trips in the cleaned sample',title='Taxi pickups by hour - January 2025')
     ax.set_xticks(range(0,24,2))
     fig.tight_layout()
     path = config.root/'figures/pickups_by_hour.png'
@@ -279,15 +284,15 @@ def make_figures(config, outputs):
     labels = ['0 to <1','1 to <3','3 to <5','5 to <10','10 or more']
     fig,ax = plt.subplots(figsize=(8,4))
     ax.bar([labels[int(value)] for value in distance['_id']],distance['average_fare'],color='#427d64')
-    ax.set(xlabel='Recorded trip distance (miles)',ylabel='Mean metered fare (USD)',title='Mean fare by distance band - cleaned pilot')
-    fig.text(.5,.015,'Means include retained high-value records; flags need review before final interpretation.',ha='center',fontsize=8)
+    ax.set(xlabel='Recorded trip distance (miles)',ylabel='Mean metered fare (USD)',title='Average fare by distance band')
+    fig.text(.5,.015,'Positive-fare sample; averages can be affected by unusually high values.',ha='center',fontsize=8)
     fig.tight_layout(rect=(0,.04,1,1))
     path = config.root/'figures/fare_by_distance.png'
     fig.savefig(path,dpi=160);plt.close(fig);figure_paths.append(str(path))
     save_json(config.root/'results/figures.json',[Path(path).name for path in figure_paths])
     return figure_paths
 
-def validate_pilot(config, database, manifest, sample, cleaning, gold):
+def validate_project(config, database, manifest, sample, cleaning, gold):
     bronze = database.bronze_trips
     before = bronze.count_documents({})
     first = bronze.find_one({})
@@ -295,10 +300,10 @@ def validate_pilot(config, database, manifest, sample, cleaning, gold):
     after = bronze.count_documents({})
     checks = {
         'source_sha256_unchanged':sha256(config.source)==manifest['sha256'],
-        'raw_database_count_matches_pilot':before==sample['rows']==config.sample_size,
+        'raw_database_count_matches_sample':before==sample['rows']==config.sample_size,
         'original_source_columns_at_least_10':manifest['columns']>=10,
-        'raw_pilot_at_least_50000_rows':before>=50000,
-        'cleaned_pilot_at_least_50000_rows':cleaning['retained_rows']>=50000,
+        'raw_sample_at_least_50000_rows':before>=50000,
+        'cleaned_sample_at_least_50000_rows':cleaning['retained_rows']>=50000,
         'cleaning_rows_reconcile':cleaning['retained_rows']+cleaning['excluded_rows']==sample['rows'],
         'silver_database_count_matches':database['silver_trips_'+COHORT].count_documents({})==cleaning['retained_rows'],
         'gold_counts_reconcile':all(value['represented_trips']==cleaning['retained_rows'] for value in gold.values()),

@@ -1,0 +1,40 @@
+{
+  "assignment": "FinalFall26.pdf, pages 1-2; Lecture 13, pages 14-15",
+  "dataset": {
+    "rows": 3475226,
+    "original_columns": 19,
+    "format": "Parquet",
+    "meets_size_minimum": true
+  },
+  "sample": {
+    "raw_rows": 100000,
+    "cleaned_rows": 93541,
+    "excluded_rows": 6459
+  },
+  "analysis_evidence": {
+    "database_choice_and_application": "Notebook section 1",
+    "row_and_column_counts": "Notebook section 2",
+    "bronze_preparation": "Notebook section 3",
+    "mongodb_ingestion_and_stored_document": "Notebook section 4",
+    "duplicate_missing_value_and_cleaning_checks": "Notebook section 5",
+    "native_mongodb_aggregation": "Notebook section 6",
+    "matplotlib_charts": "Notebook section 7",
+    "count_and_rerun_validation": "Notebook section 8",
+    "answers_and_limitations": "Notebook section 9"
+  },
+  "review_checks": {
+    "all_python_sources_parse": true,
+    "all_notebook_code_cells_executed_without_error": true,
+    "analysis_population_unchanged": true,
+    "fresh_checkout_rebuilds_identical_sample_in_current_environment": true,
+    "modified_cache_is_rejected": true,
+    "outdated_presentation_notes_removed": true
+  },
+  "deployment": "One local MongoDB server; multi-node deployment is not demonstrated.",
+  "delivery": {
+    "github_url": "https://github.com/thinhnguyen2026/nyc-taxi-mongodb-final",
+    "video": "User still needs to record a readable 5-6 minute walkthrough and upload it to YouTube as Unlisted, or arrange the permitted Webex presentation.",
+    "canvas": "User still needs to submit the repository and video links, or presentation method, as a text entry.",
+    "recording_or_canvas_submission_verified": false
+  }
+}

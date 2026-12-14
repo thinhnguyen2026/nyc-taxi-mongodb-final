@@ -1,8 +1,8 @@
 {
   "documents": 93541,
-  "load_seconds": 8.947,
+  "load_seconds": 27.482,
   "logical_data_bytes": 59056961,
-  "storage_bytes": 10747904,
-  "index_bytes": 1343488,
+  "storage_bytes": 10231808,
+  "index_bytes": 1142784,
   "collection": "silver_trips_positive_fare_v2"
 }
